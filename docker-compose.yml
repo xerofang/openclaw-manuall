@@ -1,0 +1,79 @@
+# OpenClaw - Coolify Manual Deployment
+# Paste this in Coolify: New > Docker Compose > Empty
+
+services:
+  telegram-bot:
+    build:
+      context: ./telegram-bot
+    container_name: openclaw-telegram
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_ADMIN_ID=${TELEGRAM_ADMIN_ID}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - FREEPIK_API_KEY=${FREEPIK_API_KEY:-}
+      - APPROVAL_QUEUE_PATH=/data/queue
+    volumes:
+      - queue_data:/data/queue
+    healthcheck:
+      test: ["CMD", "node", "healthcheck.js"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    labels:
+      - "coolify.managed=true"
+
+  instagram-service:
+    build:
+      context: ./instagram-service
+    container_name: openclaw-instagram
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - INSTAGRAM_ACCESS_TOKEN=${INSTAGRAM_ACCESS_TOKEN:-}
+      - INSTAGRAM_BUSINESS_ACCOUNT_ID=${INSTAGRAM_BUSINESS_ACCOUNT_ID:-}
+      - FREEPIK_API_KEY=${FREEPIK_API_KEY:-}
+      - MAX_POSTS_PER_DAY=${MAX_POSTS_PER_DAY:-10}
+      - APPROVAL_QUEUE_PATH=/data/queue
+    volumes:
+      - queue_data:/data/queue
+    depends_on:
+      telegram-bot:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "healthcheck.js"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    labels:
+      - "coolify.managed=true"
+
+  dashboard:
+    build:
+      context: ./dashboard
+    container_name: openclaw-dashboard
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DASHBOARD_AUTH_TOKEN=${DASHBOARD_AUTH_TOKEN:-}
+      - APPROVAL_QUEUE_PATH=/data/queue
+    volumes:
+      - queue_data:/data/queue:ro
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - "coolify.managed=true"
+      - "traefik.enable=true"
+      - "traefik.http.services.dashboard.loadbalancer.server.port=3000"
+
+volumes:
+  queue_data:
